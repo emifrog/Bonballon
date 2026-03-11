@@ -1,0 +1,29 @@
+# Local Netlify folder
+.netlify
+
+# Android build artifacts
+*.apk
+*.aab
+*.idsig
+app-release-*
+build/
+app/build/
+
+# Keystore (ne jamais versionner)
+*.keystore
+*.jks
+
+# Gradle
+.gradle/
+local.properties
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Checksum
+manifest-checksum.txt
