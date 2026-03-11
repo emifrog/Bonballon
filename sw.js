@@ -1,18 +1,21 @@
-const CACHE_NAME = 'bonballon-v2';
+const CACHE_NAME = 'bonballon-v3';
 const urlsToCache = [
     '/',
     '/index.html',
     '/results.html',
     '/history.html',
+    '/competition.html',
     '/about.html',
     '/contact.html',
     '/features.html',
     '/offline.html',
+    '/privacy-policy.html',
     '/manifest.json',
     
     // Styles
     '/css/style.css',
     '/css/teams.css',
+    '/css/competition.css',
     '/bootstrap/3.3.5/css/bootstrap.min.css',
     '/font-awesome/4.7.0/css/font-awesome.min.css',
     'https://fonts.googleapis.com/css?family=Open+Sans:400,500,600,700%7CMontserrat',
@@ -22,11 +25,16 @@ const urlsToCache = [
     '/js/main.js',
     '/js/results.js',
     '/js/history.js',
+    '/js/constraints.js',
+    '/js/competition.js',
+    '/js/competition-ui.js',
+    '/js/stats.js',
     '/js/pwa.js',
     '/js/jquery/1.11.3/jquery.min.js',
     '/bootstrap/3.3.5/js/bootstrap.min.js',
     'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',
     'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
+    'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js',
     
     // Images
     '/images/logo.png',
@@ -59,6 +67,11 @@ self.addEventListener('install', (event) => {
 
 // Interception des requêtes
 self.addEventListener('fetch', (event) => {
+    // Ignorer les requêtes non-GET
+    if (event.request.method !== 'GET') {
+        return;
+    }
+
     event.respondWith(
         caches.match(event.request)
             .then((response) => {
@@ -73,17 +86,20 @@ self.addEventListener('fetch', (event) => {
                 return fetch(fetchRequest)
                     .then((response) => {
                         // Vérifier si la réponse est valide
-                        if (!response || response.status !== 200 || response.type !== 'basic') {
+                        if (!response || response.status !== 200) {
                             return response;
                         }
 
-                        // Cloner la réponse
-                        const responseToCache = response.clone();
+                        // Ne mettre en cache que les ressources de même origine ou CORS
+                        if (response.type === 'basic' || response.type === 'cors') {
+                            // Cloner la réponse
+                            const responseToCache = response.clone();
 
-                        caches.open(CACHE_NAME)
-                            .then((cache) => {
-                                cache.put(event.request, responseToCache);
-                            });
+                            caches.open(CACHE_NAME)
+                                .then((cache) => {
+                                    cache.put(event.request, responseToCache);
+                                });
+                        }
 
                         return response;
                     })
@@ -92,6 +108,11 @@ self.addEventListener('fetch', (event) => {
                         if (event.request.mode === 'navigate') {
                             return caches.match('/offline.html');
                         }
+                        // Pour les autres ressources, retourner une réponse vide
+                        return new Response('', {
+                            status: 503,
+                            statusText: 'Service Unavailable'
+                        });
                     });
             })
     );

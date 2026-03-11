@@ -2,9 +2,9 @@
   "relation": ["delegate_permission/common.handle_all_urls"],
   "target": {
     "namespace": "android_app",
-    "package_name": "com.bonballon.app",
+    "package_name": "app.netlify.bonballon.twa",
     "sha256_cert_fingerprints": [
-      "REMPLACER_PAR_VOTRE_SHA256_FINGERPRINT"
+      "9E:FC:BF:FA:9F:E2:D4:4D:52:B6:C9:14:50:E2:5D:77:88:D1:4D:24:23:69:13:4A:31:3A:7C:64:78:04:43:72"
     ]
   }
 }]
