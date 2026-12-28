@@ -20,6 +20,9 @@ const urlsToCache = [
     '/font-awesome/4.7.0/css/font-awesome.min.css',
     'https://fonts.googleapis.com/css?family=Open+Sans:400,500,600,700%7CMontserrat',
     'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css',
+    'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/webfonts/fa-solid-900.woff2',
+    'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/webfonts/fa-regular-400.woff2',
+    'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/webfonts/fa-brands-400.woff2',
     
     // Scripts
     '/js/main.js',
@@ -39,11 +42,9 @@ const urlsToCache = [
     // Images
     '/images/logo.png',
     '/images/favicon.ico',
-    '/images/favicon.png',
     '/images/icons/icon-48x48.png',
     '/images/icons/icon-72x72.png',
     '/images/icons/icon-96x96.png',
-    '/images/icons/icon-128x128.png',
     '/images/icons/icon-144x144.png',
     '/images/icons/icon-152x152.png',
     '/images/icons/icon-192x192.png',
