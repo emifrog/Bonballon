@@ -213,43 +213,52 @@ $(document).ready(function() {
     }
     
     function exportAsPDF() {
-        // Vérifier si jsPDF est disponible
+        // Vérifier si jsPDF et html2canvas sont disponibles
         if (typeof jspdf === 'undefined' && typeof window.jspdf === 'undefined') {
             alert('La bibliothèque jsPDF n\'est pas chargée. Veuillez réessayer.');
             return;
         }
-        
+        if (typeof html2canvas === 'undefined') {
+            alert('La bibliothèque html2canvas n\'est pas chargée. Veuillez réessayer.');
+            return;
+        }
+
         var element = document.getElementById('teams-results');
-        
+
         // Créer un conteneur temporaire
         var exportContainer = document.createElement('div');
         exportContainer.style.padding = '20px';
         exportContainer.style.backgroundColor = 'white';
         exportContainer.style.fontFamily = 'Open Sans, sans-serif';
-        
+
         var titleElement = document.createElement('h1');
         titleElement.textContent = drawData.title;
         titleElement.style.textAlign = 'center';
         titleElement.style.marginBottom = '20px';
         titleElement.style.color = '#23468C';
-        
+
         exportContainer.appendChild(titleElement);
         exportContainer.appendChild(element.cloneNode(true));
-        
+
         document.body.appendChild(exportContainer);
-        
-        if (typeof html2canvas === 'undefined') {
-            alert('La bibliothèque html2canvas n\'est pas chargée. Veuillez réessayer.');
-            document.body.removeChild(exportContainer);
-            return;
+
+        // Repérer où une page peut se terminer sans rien couper : au milieu de
+        // l'espace entre deux équipes, ou à défaut entre deux joueurs.
+        // Positions en pixels CSS depuis le haut du conteneur.
+        var containerRect = exportContainer.getBoundingClientRect();
+        function breakPositions(selector) {
+            return Array.prototype.map.call(exportContainer.querySelectorAll(selector), function (item) {
+                var previous = item.previousElementSibling.getBoundingClientRect();
+                return (previous.bottom + item.getBoundingClientRect().top) / 2 - containerRect.top;
+            });
         }
-        
+        var teamBreaks = breakPositions('.team-result + .team-result');
+        var rowBreaks = breakPositions('li + li');
+
         html2canvas(exportContainer, {
             backgroundColor: '#ffffff',
             scale: 2
         }).then(function(canvas) {
-            var imgData = canvas.toDataURL('image/png');
-            
             // Utiliser jsPDF
             var { jsPDF } = window.jspdf;
             var pdf = new jsPDF({
@@ -257,25 +266,53 @@ $(document).ready(function() {
                 unit: 'mm',
                 format: 'a4'
             });
-            
-            var imgWidth = 190;
-            var pageHeight = 277;
-            var imgHeight = (canvas.height * imgWidth) / canvas.width;
-            var heightLeft = imgHeight;
-            var position = 10;
-            
-            pdf.addImage(imgData, 'PNG', 10, position, imgWidth, imgHeight);
-            heightLeft -= pageHeight;
-            
-            while (heightLeft >= 0) {
-                position = heightLeft - imgHeight;
-                pdf.addPage();
-                pdf.addImage(imgData, 'PNG', 10, position, imgWidth, imgHeight);
-                heightLeft -= pageHeight;
+
+            var margin = 10;      // marge en mm
+            var imgWidth = 190;   // largeur utile en mm
+            var pageHeight = 277; // hauteur utile en mm
+            var pxPerMm = canvas.width / imgWidth;
+            var pageHeightPx = Math.floor(pageHeight * pxPerMm);
+            var scale = canvas.height / containerRect.height; // pixels du canvas par pixel CSS
+
+            // Dernière coupure possible après start et jusqu'à limit (pixels du canvas), sinon -1
+            function lastBreak(breaks, start, limit) {
+                var best = -1;
+                breaks.forEach(function (position) {
+                    var y = Math.round(position * scale);
+                    if (y > start && y <= limit && y > best) {
+                        best = y;
+                    }
+                });
+                return best;
             }
-            
+
+            var start = 0;
+            while (start < canvas.height) {
+                var end = canvas.height;
+                if (canvas.height - start > pageHeightPx) {
+                    var limit = start + pageHeightPx;
+                    end = lastBreak(teamBreaks, start, limit);
+                    if (end === -1) end = lastBreak(rowBreaks, start, limit);
+                    if (end === -1) end = limit;
+                }
+
+                // Découper la tranche de la page et l'insérer en JPEG compressé
+                var slice = document.createElement('canvas');
+                slice.width = canvas.width;
+                slice.height = end - start;
+                var context = slice.getContext('2d');
+                context.fillStyle = '#ffffff';
+                context.fillRect(0, 0, slice.width, slice.height);
+                context.drawImage(canvas, 0, start, canvas.width, slice.height, 0, 0, canvas.width, slice.height);
+
+                if (start > 0) pdf.addPage();
+                pdf.addImage(slice.toDataURL('image/jpeg', 0.92), 'JPEG', margin, margin, imgWidth, slice.height / pxPerMm);
+
+                start = end;
+            }
+
             pdf.save('bonballon-' + drawData.title.replace(/\s+/g, '-').toLowerCase() + '.pdf');
-            
+
             // Nettoyer
             document.body.removeChild(exportContainer);
         }).catch(function(error) {
