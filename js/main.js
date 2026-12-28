@@ -493,232 +493,285 @@
         });
       };
 
-      // Fonction pour appliquer les contraintes "ensemble" et "séparés"
-      function applyConstraints(teams, constraints) {
-        if (!constraints) return;
-
-        // Fonction helper pour trouver un joueur dans les équipes
-        function findPlayer(playerName) {
-          for (var i = 0; i < teams.length; i++) {
-            for (var j = 0; j < teams[i].length; j++) {
-              if (teams[i][j].name === playerName) {
-                return { teamIndex: i, playerIndex: j, player: teams[i][j] };
-              }
-            }
-          }
-          return null;
+      // Mélange de Fisher-Yates (en place)
+      function shuffleArray(array) {
+        for (var i = array.length - 1; i > 0; i--) {
+          var j = Math.floor(Math.random() * (i + 1));
+          var tmp = array[i];
+          array[i] = array[j];
+          array[j] = tmp;
         }
-
-        // Appliquer les contraintes "ensemble"
-        if (constraints.together && constraints.together.length > 0) {
-          constraints.together.forEach(function (constraint) {
-            var player1Info = findPlayer(constraint.player1);
-            var player2Info = findPlayer(constraint.player2);
-
-            if (
-              player1Info &&
-              player2Info &&
-              player1Info.teamIndex !== player2Info.teamIndex
-            ) {
-              // Ne pas déplacer les capitaines
-              if (player1Info.player.isCaptain && player2Info.player.isCaptain) {
-                return; // Impossible de satisfaire cette contrainte
-              }
-
-              // Déplacer le joueur qui n'est pas capitaine
-              if (player1Info.player.isCaptain) {
-                // Déplacer player2 vers l'équipe de player1
-                teams[player2Info.teamIndex].splice(player2Info.playerIndex, 1);
-                teams[player1Info.teamIndex].push(player2Info.player);
-              } else {
-                // Déplacer player1 vers l'équipe de player2
-                teams[player1Info.teamIndex].splice(player1Info.playerIndex, 1);
-                teams[player2Info.teamIndex].push(player1Info.player);
-              }
-            }
-          });
-        }
-
-        // Appliquer les contraintes "séparés"
-        if (constraints.separated && constraints.separated.length > 0) {
-          constraints.separated.forEach(function (constraint) {
-            var player1Info = findPlayer(constraint.player1);
-            var player2Info = findPlayer(constraint.player2);
-
-            if (
-              player1Info &&
-              player2Info &&
-              player1Info.teamIndex === player2Info.teamIndex
-            ) {
-              // Ne pas déplacer les capitaines
-              if (player1Info.player.isCaptain && player2Info.player.isCaptain) {
-                return; // Impossible de satisfaire cette contrainte
-              }
-
-              // Trouver une autre équipe pour l'un des joueurs
-              var playerToMove = player1Info.player.isCaptain
-                ? player2Info
-                : player1Info;
-
-              for (var i = 0; i < teams.length; i++) {
-                if (i !== playerToMove.teamIndex) {
-                  // Vérifier qu'on ne crée pas de conflit avec d'autres contraintes "séparés"
-                  var hasConflict = false;
-                  teams[i].forEach(function (teammate) {
-                    constraints.separated.forEach(function (sep) {
-                      if (
-                        (sep.player1 === playerToMove.player.name &&
-                          sep.player2 === teammate.name) ||
-                        (sep.player2 === playerToMove.player.name &&
-                          sep.player1 === teammate.name)
-                      ) {
-                        hasConflict = true;
-                      }
-                    });
-                  });
-
-                  if (!hasConflict) {
-                    // Déplacer le joueur
-                    teams[playerToMove.teamIndex].splice(
-                      playerToMove.playerIndex,
-                      1
-                    );
-                    teams[i].push(playerToMove.player);
-                    break;
-                  }
-                }
-              }
-            }
-          });
-        }
+        return array;
       }
 
+      // Génère les équipes en respectant, par ordre de priorité :
+      //   1. les capitaines (fixés dans leur équipe) et les joueurs "ensemble"
+      //   2. les contraintes "séparés"
+      //   3. des équipes de tailles égales (à un joueur près)
+      //   4. en mode niveau, des scores d'équipe équilibrés
+      // Les joueurs liés par "ensemble" forment un bloc qui se déplace d'un seul tenant.
       function generateRandomTeamsOptimized(
         participants,
         numTeams,
         isLevelMode,
         constraints
       ) {
-        constraints = constraints || { together: [], separated: [], captains: [] };
-        
-        // Créer les équipes
-        var teams = Array.from({ length: numTeams }, () => []);
-        
-        // Placer d'abord les capitaines
-        if (constraints.captains && constraints.captains.length > 0) {
-          constraints.captains.forEach(function(captain) {
-            var playerIndex = participants.findIndex(p => p.name === captain.player);
-            if (playerIndex !== -1 && captain.team <= numTeams) {
-              var player = participants.splice(playerIndex, 1)[0];
-              player.isCaptain = true;
-              teams[captain.team - 1].push(player);
-            }
-          });
+        constraints = constraints || {};
+
+        // Copie mélangée : le hasard départage les joueurs de même niveau
+        var players = shuffleArray(
+          participants.map(function (p) {
+            return Object.assign({}, p);
+          })
+        );
+        var playerCount = players.length;
+
+        var indexByName = new Map();
+        players.forEach(function (p, i) {
+          if (!indexByName.has(p.name)) indexByName.set(p.name, i);
+        });
+        function indexOfPlayer(name) {
+          return indexByName.has(name) ? indexByName.get(name) : -1;
         }
 
-        // Si le mode niveau est activé
-        if (isLevelMode) {
-          // Trier par niveau (du plus élevé au plus bas)
-          participants.sort((a, b) => b.level - a.level);
-
-          // Algorithme de distribution en serpentin (Snake Draft)
-          // Plus équilibré que le greedy simple
-          // Exemple pour 3 équipes: 1,2,3,3,2,1,1,2,3,3,2,1...
-
-          var teamScores = Array(numTeams).fill(0);
-          var direction = 1; // 1 = avant, -1 = arrière
-          var currentTeam = 0;
-
-          participants.forEach((participant) => {
-            // Ajouter le joueur à l'équipe courante
-            teams[currentTeam].push(participant);
-            teamScores[currentTeam] += participant.level;
-
-            // Calculer la prochaine équipe (serpentin)
-            if (direction === 1) {
-              currentTeam++;
-              if (currentTeam >= numTeams) {
-                currentTeam = numTeams - 1;
-                direction = -1;
-              }
-            } else {
-              currentTeam--;
-              if (currentTeam < 0) {
-                currentTeam = 0;
-                direction = 1;
-              }
-            }
-          });
-
-          // Optimisation finale: échanger des joueurs si nécessaire pour mieux équilibrer
-          // Limite à 3 passes pour éviter une complexité excessive
-          for (var pass = 0; pass < 3; pass++) {
-            var improved = false;
-
-            // Trouver l'équipe la plus forte et la plus faible
-            var maxScore = Math.max.apply(null, teamScores);
-            var minScore = Math.min.apply(null, teamScores);
-            var maxTeamIndex = teamScores.indexOf(maxScore);
-            var minTeamIndex = teamScores.indexOf(minScore);
-
-            // Si la différence est acceptable, arrêter
-            if (maxScore - minScore <= 1) break;
-
-            // Essayer d'échanger un joueur de l'équipe forte vers l'équipe faible
-            var maxTeam = teams[maxTeamIndex];
-            var minTeam = teams[minTeamIndex];
-
-            for (var i = maxTeam.length - 1; i >= 0; i--) {
-              var player = maxTeam[i];
-              var newMaxScore = teamScores[maxTeamIndex] - player.level;
-              var newMinScore = teamScores[minTeamIndex] + player.level;
-
-              // Vérifier si l'échange améliore l'équilibre
-              var currentDiff = maxScore - minScore;
-              var newDiff = Math.abs(newMaxScore - newMinScore);
-
-              if (newDiff < currentDiff) {
-                // Effectuer l'échange
-                minTeam.push(player);
-                maxTeam.splice(i, 1);
-                teamScores[maxTeamIndex] = newMaxScore;
-                teamScores[minTeamIndex] = newMinScore;
-                improved = true;
-                break;
-              }
-            }
-
-            if (!improved) break;
+        // --- Blocs de joueurs "ensemble" (union-find) ---
+        var parent = players.map(function (p, i) {
+          return i;
+        });
+        function findRoot(i) {
+          while (parent[i] !== i) {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
           }
-
-          // Appliquer les contraintes "ensemble" et "séparés"
-          applyConstraints(teams, constraints);
-
-          // Mélanger l'ordre des joueurs dans chaque équipe (Fisher-Yates)
-          teams.forEach((team) => {
-            for (let i = team.length - 1; i > 0; i--) {
-              const j = Math.floor(Math.random() * (i + 1));
-              [team[i], team[j]] = [team[j], team[i]];
-            }
-          });
-        } else {
-          // Distribution normale pour le mode standard
-          // Mélanger d'abord les participants
-          for (let i = participants.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [participants[i], participants[j]] = [
-              participants[j],
-              participants[i],
-            ];
-          }
-
-          // Distribuer en round-robin
-          var currentTeam = 0;
-          participants.forEach((participant) => {
-            teams[currentTeam].push(participant);
-            currentTeam = (currentTeam + 1) % numTeams;
-          });
+          return i;
         }
+
+        // Équipe imposée à chaque bloc par un capitaine (-1 = libre)
+        var pinnedTeam = [];
+        for (var p = 0; p < playerCount; p++) pinnedTeam.push(-1);
+
+        (constraints.captains || []).forEach(function (captain) {
+          var i = indexOfPlayer(captain.player);
+          if (i === -1 || !(captain.team >= 1 && captain.team <= numTeams)) return;
+          if (players[i].isCaptain) return; // déjà capitaine d'une équipe
+          players[i].isCaptain = true;
+          pinnedTeam[i] = captain.team - 1;
+        });
+
+        (constraints.together || []).forEach(function (constraint) {
+          var a = indexOfPlayer(constraint.player1);
+          var b = indexOfPlayer(constraint.player2);
+          if (a === -1 || b === -1) return;
+          var rootA = findRoot(a);
+          var rootB = findRoot(b);
+          if (rootA === rootB) return;
+          // Impossible de réunir deux blocs fixés dans des équipes différentes
+          if (
+            pinnedTeam[rootA] !== -1 &&
+            pinnedTeam[rootB] !== -1 &&
+            pinnedTeam[rootA] !== pinnedTeam[rootB]
+          ) {
+            return;
+          }
+          parent[rootB] = rootA;
+          if (pinnedTeam[rootA] === -1) pinnedTeam[rootA] = pinnedTeam[rootB];
+        });
+
+        var units = [];
+        var unitOfPlayer = [];
+        var unitByRoot = new Map();
+        players.forEach(function (player, i) {
+          var root = findRoot(i);
+          if (!unitByRoot.has(root)) {
+            unitByRoot.set(root, units.length);
+            units.push({
+              members: [],
+              size: 0,
+              level: 0,
+              pinned: pinnedTeam[root],
+              enemies: [],
+              team: -1,
+            });
+          }
+          var unit = units[unitByRoot.get(root)];
+          unit.members.push(player);
+          unit.size++;
+          if (isLevelMode) unit.level += player.level || 0;
+          unitOfPlayer[i] = unitByRoot.get(root);
+        });
+
+        // --- Contraintes "séparés", exprimées entre blocs ---
+        (constraints.separated || []).forEach(function (constraint) {
+          var a = indexOfPlayer(constraint.player1);
+          var b = indexOfPlayer(constraint.player2);
+          if (a === -1 || b === -1) return;
+          var unitA = unitOfPlayer[a];
+          var unitB = unitOfPlayer[b];
+          if (unitA === unitB) return; // contradiction : "ensemble" l'emporte
+          units[unitA].enemies.push(unitB);
+          units[unitB].enemies.push(unitA);
+        });
+
+        var teamSize = [];
+        var teamScore = [];
+        for (var t = 0; t < numTeams; t++) {
+          teamSize.push(0);
+          teamScore.push(0);
+        }
+
+        // Nombre de contraintes "séparés" violées si le bloc u rejoint l'équipe team
+        function conflicts(u, team, ignoredUnit) {
+          var enemies = units[u].enemies;
+          var count = 0;
+          for (var i = 0; i < enemies.length; i++) {
+            if (enemies[i] !== ignoredUnit && units[enemies[i]].team === team) {
+              count++;
+            }
+          }
+          return count;
+        }
+
+        function placeUnit(u, team) {
+          var unit = units[u];
+          if (unit.team !== -1) {
+            teamSize[unit.team] -= unit.size;
+            teamScore[unit.team] -= unit.level;
+          }
+          unit.team = team;
+          teamSize[team] += unit.size;
+          teamScore[team] += unit.level;
+        }
+
+        // --- Placement initial ---
+        var movable = [];
+        units.forEach(function (unit, u) {
+          if (unit.pinned !== -1) placeUnit(u, unit.pinned);
+          else movable.push(u);
+        });
+
+        // Les plus gros blocs d'abord, puis les plus forts ; le mélange initial
+        // départage les égalités (le tri est stable).
+        var placementOrder = movable.slice().sort(function (a, b) {
+          return units[b].size - units[a].size || units[b].level - units[a].level;
+        });
+
+        // Ordre aléatoire des équipes pour ne pas toujours favoriser l'équipe 1
+        var teamOrder = [];
+        for (var k = 0; k < numTeams; k++) teamOrder.push(k);
+        shuffleArray(teamOrder);
+
+        placementOrder.forEach(function (u) {
+          var bestTeam = -1;
+          var bestConflicts = 0;
+          teamOrder.forEach(function (team) {
+            var c = conflicts(u, team, -1);
+            if (
+              bestTeam === -1 ||
+              c < bestConflicts ||
+              (c === bestConflicts &&
+                (teamSize[team] < teamSize[bestTeam] ||
+                  (teamSize[team] === teamSize[bestTeam] &&
+                    teamScore[team] < teamScore[bestTeam])))
+            ) {
+              bestTeam = team;
+              bestConflicts = c;
+            }
+          });
+          placeUnit(u, bestTeam);
+        });
+
+        // --- Amélioration par déplacements et échanges ---
+        function square(x) {
+          return x * x;
+        }
+
+        // Effet d'un échange : u passe de l'équipe a à b, v (ou -1) de b à a.
+        // Renvoie -1 si la répartition s'améliore, 0 si elle est équivalente, 1 sinon.
+        function evaluate(u, v, a, b) {
+          var deltaConflicts = conflicts(u, b, v) - conflicts(u, a, -1);
+          var sizeChange = -units[u].size;
+          var scoreChange = -units[u].level;
+          if (v !== -1) {
+            deltaConflicts += conflicts(v, a, u) - conflicts(v, b, -1);
+            sizeChange += units[v].size;
+            scoreChange += units[v].level;
+          }
+          if (deltaConflicts !== 0) return deltaConflicts < 0 ? -1 : 1;
+
+          var deltaSize =
+            square(teamSize[a] + sizeChange) +
+            square(teamSize[b] - sizeChange) -
+            square(teamSize[a]) -
+            square(teamSize[b]);
+          if (deltaSize !== 0) return deltaSize < 0 ? -1 : 1;
+
+          var deltaScore =
+            square(teamScore[a] + scoreChange) +
+            square(teamScore[b] - scoreChange) -
+            square(teamScore[a]) -
+            square(teamScore[b]);
+          if (deltaScore !== 0) return deltaScore < 0 ? -1 : 1;
+          return 0;
+        }
+
+        function exchange(u, v, a, b) {
+          placeUnit(u, b);
+          if (v !== -1) placeUnit(v, a);
+        }
+
+        if (numTeams > 1 && movable.length > 0) {
+          // Échanges aléatoires qui ne dégradent rien : varie les compositions
+          var attempts = 30 * movable.length;
+          for (var n = 0; n < attempts; n++) {
+            var u1 = movable[Math.floor(Math.random() * movable.length)];
+            var u2 = movable[Math.floor(Math.random() * movable.length)];
+            var team1 = units[u1].team;
+            var team2 = units[u2].team;
+            if (team1 !== team2 && evaluate(u1, u2, team1, team2) <= 0) {
+              exchange(u1, u2, team1, team2);
+            }
+          }
+
+          // Puis on applique toute amélioration stricte jusqu'à ce qu'il n'y en ait plus
+          var improved = true;
+          var passes = 0;
+          while (improved && passes < 500) {
+            improved = false;
+            passes++;
+            for (var i = 0; i < movable.length; i++) {
+              var u = movable[i];
+              for (var target = 0; target < numTeams; target++) {
+                if (
+                  target !== units[u].team &&
+                  evaluate(u, -1, units[u].team, target) < 0
+                ) {
+                  exchange(u, -1, units[u].team, target);
+                  improved = true;
+                }
+              }
+              for (var j = i + 1; j < movable.length; j++) {
+                var v = movable[j];
+                if (
+                  units[u].team !== units[v].team &&
+                  evaluate(u, v, units[u].team, units[v].team) < 0
+                ) {
+                  exchange(u, v, units[u].team, units[v].team);
+                  improved = true;
+                }
+              }
+            }
+          }
+        }
+
+        // --- Construction du résultat ---
+        var teams = [];
+        for (var index = 0; index < numTeams; index++) teams.push([]);
+        units.forEach(function (unit) {
+          unit.members.forEach(function (player) {
+            teams[unit.team].push(player);
+          });
+        });
+        teams.forEach(shuffleArray);
 
         return teams;
       }

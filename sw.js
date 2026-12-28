@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bonballon-v3';
+const CACHE_NAME = 'bonballon-v4';
 const urlsToCache = [
     '/',
     '/index.html',
